@@ -50,7 +50,7 @@ Start the Flask web server:
 python web_rag_app.py
 ```
 
-The app will be available at [http://localhost:5000](http://localhost:5000).
+The app will be available at [http://localhost:3000](http://localhost:3000).
 
 ---
 
@@ -81,6 +81,8 @@ document-ai-rag/
 
 ## Environment Variables
 - `OPENAI_API_KEY`: Your OpenAI API key (required)
+- `LANGSMITH_TRACING`: Set to `true` to enable LangSmith tracing (optional)
+- `LANGSMITH_API_KEY`: Your LangSmith API key for evaluations (optional)
 
 ---
 
@@ -93,6 +95,30 @@ document-ai-rag/
 - pypdf
 
 See `requirements.txt` for exact versions.
+
+## Evaluations (LangSmith)
+
+We include an evaluation script at `evaluations/run_rag_evaluations.py` that follows LangSmith's RAG evaluation tutorial, covering correctness, relevance, groundedness, and retrieval relevance.
+
+1. Install deps and set env vars (see `env_example.txt`):
+   ```bash
+   pip install -r requirements.txt
+   cp env_example.txt .env
+   # set OPENAI_API_KEY and LANGSMITH_API_KEY in .env
+   ```
+2. Provide a PDF path for evaluation (or use an uploaded sample):
+   ```bash
+   export RAG_EVAL_PDF=uploads/sample.pdf
+   ```
+3. Optionally set a dataset name:
+   ```bash
+   export RAG_EVAL_DATASET="RAG Eval Q&A"
+   ```
+4. Run:
+   ```bash
+   python evaluations/run_rag_evaluations.py
+   ```
+View results in the LangSmith UI. Reference: [LangSmith RAG evaluation environment](https://docs.smith.langchain.com/evaluation/tutorials/rag#environment).
 
 ---
 

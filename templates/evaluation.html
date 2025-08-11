@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG Evaluations</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 24px; }
+    .card { border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .btn { background: #111827; color: white; border: 0; padding: 10px 14px; border-radius: 10px; cursor: pointer; }
+    .btn:disabled { background: #9ca3af; cursor: not-allowed; }
+    .muted { color: #6b7280; }
+    input, select { padding: 8px 10px; border-radius: 8px; border: 1px solid #d1d5db; }
+    #log { white-space: pre-wrap; background: #0b1020; color: #cbd5e1; padding: 12px; border-radius: 8px; }
+    .header { display:flex; justify-content: space-between; align-items:center; margin-bottom: 16px; }
+    a { color: #2563eb; text-decoration: none; }
+  </style>
+  <script>
+    async function startEvaluation() {
+      const select = document.getElementById('pdfSelect');
+      const option = select.options[select.selectedIndex];
+      const sessionId = option.getAttribute('data-session') || '';
+      const pdfPath = option.value || '';
+
+      // Backend will use the last uploaded/generated dataset or default
+      const payload = sessionId ? { session_id: sessionId } : { pdf_path: pdfPath };
+
+      const res = await fetch('/evaluation/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (data.error) { alert(data.error); return; }
+      const jobId = data.job_id;
+      document.getElementById('status').textContent = 'queued';
+      document.getElementById('jobId').textContent = jobId;
+      poll(jobId);
+    }
+
+    async function poll(jobId) {
+      const interval = setInterval(async () => {
+        const res = await fetch(`/evaluation/status/${jobId}`);
+        const data = await res.json();
+        if (data.error) { clearInterval(interval); alert(data.error); return; }
+        document.getElementById('status').textContent = data.status;
+        document.getElementById('log').textContent = (data.log || []).join('\n');
+        if (data.status === 'completed' || data.status === 'error') {
+          clearInterval(interval);
+          if (data.result) {
+            const r = data.result;
+            document.getElementById('result').textContent = `Dataset: ${r.dataset}\nPDF: ${r.pdf_path}\nMessage: ${r.message}`;
+          }
+          if (data.error) {
+            document.getElementById('result').textContent = 'Error: ' + data.error;
+          }
+        }
+      }, 1500);
+    }
+
+    async function uploadDataset(e) {
+      e.preventDefault();
+      const formEl = document.getElementById('datasetUploadForm');
+      const formData = new FormData(formEl);
+      const res = await fetch('/evaluation/dataset/upload_json', { method: 'POST', body: formData });
+      const data = await res.json();
+      const msg = document.getElementById('datasetMsg');
+      if (data.error) { msg.textContent = 'Upload error: ' + data.error; return; }
+      document.getElementById('currentDatasetSpan').textContent = data.dataset_name || '(none)';
+      msg.textContent = `Uploaded ${data.num_examples} examples to dataset: ${data.dataset_name}`;
+    }
+
+    async function generateDataset() {
+      const name = document.getElementById('datasetName').value || 'RAG Eval Q&A';
+      const res = await fetch('/evaluation/dataset/generate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataset_name: name })
+      });
+      const data = await res.json();
+      const msg = document.getElementById('datasetMsg');
+      if (data.error) { msg.textContent = 'Generate error: ' + data.error; return; }
+      document.getElementById('currentDatasetSpan').textContent = data.dataset_name || '(none)';
+      msg.textContent = `Generated ${data.num_examples} examples in dataset: ${data.dataset_name}`;
+    }
+  </script>
+</head>
+<body>
+  <div class="header">
+    <h1>RAG Evaluations</h1>
+    <a href="/">Back to app</a>
+  </div>
+
+  <div class="card">
+    <h3>Choose PDF and Dataset</h3>
+    <div class="row" style="margin-top:8px;">
+      <label>PDF:</label>
+      <select id="pdfSelect">
+        <option value="" disabled selected>Select a PDF from sessions</option>
+        {% for f in available_files %}
+        <option value="{{ f.pdf_path }}" data-session="{{ f.session_id }}">{{ f.original_filename }} ({{ f.status }})</option>
+        {% endfor %}
+      </select>
+      <div class="muted">Current dataset: <strong id="currentDatasetSpan">{{ current_dataset or '(none)' }}</strong> (defaults to RAG Eval Q&A)</div>
+      <button class="btn" onclick="startEvaluation()">Run Evaluations</button>
+    </div>
+    <div class="row" style="margin-top:12px;">
+      <form id="datasetUploadForm" onsubmit="uploadDataset(event)" enctype="multipart/form-data">
+        <label>Upload JSON dataset:</label>
+        <input type="file" name="file" accept="application/json,.json" required />
+        <input type="text" id="datasetName" name="dataset_name" placeholder="Dataset name (default: RAG Eval Q&A)" />
+        <button class="btn" type="submit">Upload Dataset</button>
+      </form>
+      <button class="btn" onclick="generateDataset()">Generate Sample Dataset</button>
+    </div>
+    <div class="muted" style="margin-top:4px;">
+      JSON formats supported: an array of {question, answer?}, or {examples: [...]}, or {inputs: [...], outputs: [...]} with keys question/answer.
+    </div>
+    <div id="datasetMsg" class="muted" style="margin-top:8px;"></div>
+  </div>
+
+  <div class="card">
+    <h3>Job</h3>
+    <div class="muted">Job ID: <span id="jobId">-</span></div>
+    <div>Status: <strong id="status">-</strong></div>
+  </div>
+
+  <div class="card">
+    <h3>Logs</h3>
+    <div id="log">(no logs yet)</div>
+  </div>
+
+  <div class="card">
+    <h3>Result</h3>
+    <pre id="result" class="muted">(no result yet)</pre>
+  </div>
+</body>
+</html>
+
+
